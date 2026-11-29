@@ -12,13 +12,13 @@ import (
 func FuzzSanitizeName(f *testing.F) {
 	for _, s := range []string{
 		"report.pdf", "../../etc/passwd", `..\..\windows\win.ini`, "/abs/path/x.txt", "a\x00b.txt",
-		"line\nbreak\r.txt", `quote".txt`, ".", "..", "", "   ", strings.Repeat("ñ", 150), "dir/",
+		"line\nbreak\r.txt", `quote".txt`, ".", "..", "", "   ", `" "`, "\t name.txt\t", strings.Repeat("ñ", 150), "dir/",
 	} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
 		out := sanitizeName(in)
-		if out == "" || out == "." || out == ".." {
+		if strings.TrimSpace(out) == "" || out == "." || out == ".." {
 			t.Fatalf("sanitizeName(%q) = %q", in, out)
 		}
 		if strings.ContainsAny(out, "/\\\x00\n\r\t\"") {

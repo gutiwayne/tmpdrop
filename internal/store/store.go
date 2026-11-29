@@ -611,7 +611,6 @@ func (s *Store) persistManifest() error {
 func sanitizeName(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	name = filepath.Base(name)
-	name = strings.TrimSpace(name)
 	name = strings.Map(func(r rune) rune {
 		switch r {
 		case 0, '\n', '\r', '\t', '"':
@@ -619,6 +618,8 @@ func sanitizeName(name string) string {
 		}
 		return r
 	}, name)
+	// Trim after the removal, so a name like `" "` cannot leave a blank one.
+	name = strings.TrimSpace(name)
 	if name == "" || name == "." || name == ".." || name == "/" {
 		name = cleanName
 	}
