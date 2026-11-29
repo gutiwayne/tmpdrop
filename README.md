@@ -1,5 +1,10 @@
 # tmpdrop
 
+[![CI](https://github.com/gutiwayne/tmpdrop/actions/workflows/ci.yml/badge.svg)](https://github.com/gutiwayne/tmpdrop/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/gutiwayne/tmpdrop)](https://github.com/gutiwayne/tmpdrop/releases/latest)
+[![Go](https://img.shields.io/github/go-mod/go-version/gutiwayne/tmpdrop)](go.mod)
+[![License: AGPL-3.0](https://img.shields.io/github/license/gutiwayne/tmpdrop)](LICENSE)
+
 A self-hosted, temporary file sharing service **with built-in format conversion**.
 Upload a file, share the link, convert it if you need to, and it disappears when
 the timer runs out.
