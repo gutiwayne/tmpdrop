@@ -1,3 +1,5 @@
+<img src="docs/icon.svg" width="96" alt="tmpdrop icon">
+
 # tmpdrop
 
 [![CI](https://github.com/gutiwayne/tmpdrop/actions/workflows/ci.yml/badge.svg)](https://github.com/gutiwayne/tmpdrop/actions/workflows/ci.yml)
