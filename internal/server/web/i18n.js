@@ -52,6 +52,26 @@
     "storage is full": "el almacenamiento está lleno", "too many attempts": "demasiados intentos",
     "too many password attempts": "demasiados intentos de contraseña", "unknown converter": "conversor desconocido",
     "unsupported target format": "formato de destino no soportado", "upload failed": "error al subir", "upload too large": "subida demasiado grande",
+    "encrypted files cannot be converted": "los archivos cifrados no se pueden convertir", "too many uploads in progress": "demasiadas subidas en curso",
+    "upload session not found": "sesión de subida no encontrada", "upload incomplete": "subida incompleta", "invalid chunk": "bloque no válido",
+    "network error": "fallo de red", "wrong key or damaged file": "clave incorrecta o archivo dañado", "file is truncated": "archivo incompleto",
+    "invalid key": "clave no válida", "not enough disk space": "no hay espacio en disco",
+    "chunk already stored with different bounds": "bloque ya guardado con otros límites", "not an encrypted tmpdrop file": "no es un archivo cifrado de tmpdrop",
+    // End-to-end encryption
+    "Encrypt end-to-end": "Cifrar de extremo a extremo", "Encrypting…": "Cifrando…",
+    "Encrypted in this browser before upload. Only the share link carries the key: without it nobody (not even the server) can open the file. GPS/EXIF is not stripped and the file cannot be converted or previewed.":
+      "Se cifra en este navegador antes de subir. Solo el enlace lleva la clave: sin él nadie (ni el servidor) puede abrir el archivo. No se quita el GPS/EXIF y no se puede convertir ni previsualizar.",
+    "🔒 Save this link: the key is only in it and cannot be recovered.": "🔒 Guarda este enlace: la clave solo está en él y no se puede recuperar.",
+    "Encrypted file: open its full share link (with the key) to download it": "Archivo cifrado: abre su enlace completo (con la clave) para descargarlo",
+    "End-to-end encrypted": "Cifrado de extremo a extremo", "Needs HTTPS and a browser with Web Crypto": "Necesita HTTPS y un navegador con Web Crypto",
+    "tmpdrop — encrypted file": "tmpdrop — archivo cifrado", "Encrypted file": "Archivo cifrado",
+    "The file is decrypted in your browser; the server never sees the key.": "El archivo se descifra en tu navegador; el servidor nunca ve la clave.",
+    "Download and decrypt": "Descargar y descifrar", "Decrypting…": "Descifrando…",
+    "Done. The decrypted file is in your downloads.": "Listo. El archivo descifrado está en tus descargas.",
+    "Invalid link.": "Enlace no válido.", "The link is incomplete: the key after # is missing.": "El enlace está incompleto: falta la clave tras #.",
+    "The key in the link is not valid.": "La clave del enlace no es válida.",
+    "This browser cannot decrypt files (needs HTTPS and Web Crypto).": "Este navegador no puede descifrar (necesita HTTPS y Web Crypto).",
+    "This file is not encrypted; downloading it directly.": "Este archivo no está cifrado; se descarga directamente.",
   };
   const t = (s) => D[s] || s;
   // Texts with names, numbers or server messages inside.
@@ -67,6 +87,14 @@
     [/^Conversion failed: (.+)$/, (m, a) => "La conversión falló: " + t(a)],
     [/^Convert status error: (.+)$/, (m, a) => "Error al consultar la conversión: " + t(a)],
     [/^Upload failed: (.+)$/, (m, a) => "Error al subir: " + t(a)],
+    [/^Too large: the limit is (.+)$/, (m, a) => "Demasiado grande: el límite es " + a],
+    [/^Not enough space: (.+) free$/, (m, a) => "No hay espacio: quedan " + a + " libres"],
+    [/^This file is (.+)\. Make sure the server has at least that much free disk space before uploading\. Continue\?$/,
+      (m, a) => "Este archivo ocupa " + a + ". Comprueba que el servidor tiene al menos ese espacio libre en disco antes de subirlo. ¿Continuar?"],
+    [/^Could not decrypt: (.+)$/, (m, a) => "No se pudo descifrar: " + t(a)],
+    [/^File unavailable: (.+)$/, (m, a) => "Archivo no disponible: " + t(a)],
+    [/^Error: (.+)$/, (m, a) => "Error: " + t(a)],
+    [/^This browser has to decrypt in memory\. The file is (.+); continue\?$/, (m, a) => "Este navegador tiene que descifrar en memoria. El archivo ocupa " + a + "; ¿continuar?"],
   ];
   function tr(s) {
     if (D[s]) return D[s];

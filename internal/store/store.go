@@ -54,6 +54,7 @@ type File struct {
 	Downloads    int       `json:"downloads"`
 	PasswordHash string    `json:"password_hash,omitempty"`
 	DerivedFrom  string    `json:"derived_from,omitempty"`
+	Encrypted    bool      `json:"encrypted,omitempty"`
 }
 
 func (f *File) Expired(now time.Time) bool {
@@ -81,6 +82,7 @@ type AddOptions struct {
 	Password     string
 	PasswordHash string
 	DerivedFrom  string
+	Encrypted    bool
 	Now          time.Time
 }
 
@@ -125,7 +127,11 @@ func (s *Store) Add(r io.Reader, name string, mime string, opt AddOptions) (*Fil
 	}
 	path := tmp.Name()
 
-	_, copyErr := io.Copy(tmp, io.LimitReader(r, s.limits.MaxFileSize+1))
+	src := r
+	if s.limits.MaxFileSize > 0 {
+		src = io.LimitReader(r, s.limits.MaxFileSize+1)
+	}
+	_, copyErr := io.Copy(tmp, src)
 	closeErr := tmp.Close()
 	if copyErr == nil {
 		copyErr = closeErr
@@ -162,7 +168,7 @@ func (s *Store) Adopt(tmpPath, name, mime string, opt AddOptions) (*File, error)
 		return nil, fmt.Errorf("store: stat upload: %w", err)
 	}
 	written := info.Size()
-	if written > s.limits.MaxFileSize {
+	if s.limits.MaxFileSize > 0 && written > s.limits.MaxFileSize {
 		return nil, ErrTooLarge
 	}
 	if written == 0 {
@@ -216,6 +222,7 @@ func (s *Store) newRecord(id, name, mime string, size int64, opt AddOptions) (*F
 		UploadedAt:   now,
 		MaxDownloads: opt.MaxDownloads,
 		DerivedFrom:  opt.DerivedFrom,
+		Encrypted:    opt.Encrypted,
 	}
 	switch {
 	case opt.PasswordHash != "":

@@ -490,3 +490,15 @@ td.mono { white-space: nowrap; }
 /* Language switch (🌐 EN / ES) in the top corner of the header. */
 .site-head { position: relative; }
 .lang-btn { position: absolute; top: 1rem; right: 1.5rem; min-height: 0; padding: 0.35rem 0.8rem; font-size: 0.85rem; }
+
+/* End-to-end encryption (2.6.0): checkbox hint, key warning under the share
+   link, lock on encrypted rows and the /s/{id} decryption page. */
+#e2e-hint { margin: 0.25rem 0 0.75rem; }
+.share .e2e-note { display: none; flex-basis: 100%; margin: 0; font-size: 0.85rem; color: var(--danger); font-weight: 600; }
+.share.e2e .e2e-note { display: block; }
+.lock { margin-right: 0.35rem; font-size: 0.9em; }
+.e2e-panel .e2e-name { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.e2e-panel .row { margin: 1rem 0; }
+.e2e-panel #e2e-get { margin-top: 1rem; }
+.error-text { color: var(--danger); }
+.home-link { color: inherit; text-decoration: none; }

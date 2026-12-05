@@ -28,6 +28,7 @@ embedded web UI, a JSON manifest for metadata and local disk for storage.
 - 🧹 GPS/EXIF metadata stripped from uploaded images, on by default
 - ⏱️ Automatic expiration, per file
 - 🔢 Download limits and per-file passwords
+- 🔐 Optional end-to-end encryption: the key lives only in the share link
 - 📦 Self-hosted in one `docker compose up`
 - 🌐 English / Spanish interface (🌐 button; follows the browser by default)
 - 🔒 No account, no sign-up, no telemetry
@@ -157,12 +158,12 @@ present.
 |------------------------|-----------------------------|--------------|--------------------------------------|
 | `addr`                 | `TMPDROP_ADDR`               | `:8080`      | Listen address                       |
 | `storage_dir`          | `TMPDROP_STORAGE_DIR`        | `./data`     | Directory for blobs + manifest       |
-| `max_file_size`        | `TMPDROP_MAX_FILE_SIZE`      | `100MB`      | Per-file upload limit                |
-| `max_storage`          | `TMPDROP_MAX_STORAGE`        | `1GB`        | Total storage limit                  |
+| `max_file_size`        | `TMPDROP_MAX_FILE_SIZE`      | `0`          | Per-file upload limit (`0` = unlimited) |
+| `max_storage`          | `TMPDROP_MAX_STORAGE`        | `0`          | Total storage limit (`0` = unlimited) |
 | `default_ttl`          | `TMPDROP_DEFAULT_TTL`        | `24h`        | Default lifetime of uploads (`0` = no expiry) |
 | `sweep_interval`       | `TMPDROP_SWEEP_INTERVAL`     | `1m`         | How often expired files are purged   |
 | `shutdown_timeout`     | `TMPDROP_SHUTDOWN_TIMEOUT`   | `10s`        | Grace period on shutdown             |
-| `quota_default`        | `TMPDROP_QUOTA_DEFAULT`      | `250MB`      | Per-client byte quota (`0` disables) |
+| `quota_default`        | `TMPDROP_QUOTA_DEFAULT`      | `0`          | Per-client byte quota (`0` disables) |
 | `max_files_per_client` | `TMPDROP_MAX_FILES_PER_CLIENT` | `50`       | Per-client file count (`0` disables) |
 | `log_level`            | `TMPDROP_LOG_LEVEL`          | `info`       | `debug`, `info`, `warn`, `error`     |
 | `source_url`           | `TMPDROP_SOURCE_URL`         | upstream repo | Source link in the footer (AGPL §13) |
@@ -174,6 +175,16 @@ present.
 
 Sizes accept plain bytes or units like `512KB`, `2MB`, `1GB`. Durations use Go
 syntax (`30s`, `1m`, `24h`).
+
+> **Size limits are off by default.** With `max_file_size`, `max_storage` and
+> `quota_default` at `0`, uploads are bounded only by the free disk space:
+> tmpdrop always keeps 1 GiB free on the storage filesystem and cuts an upload
+> as soon as it would go below that (or past `max_storage`, when set), instead
+> of only checking once the transfer has finished. It logs a warning at start-up
+> while a limit is off, and the web page asks for confirmation before uploading
+> anything over 100 GB. Since there is no authentication, anyone who can reach
+> the service can fill that space: on a network you do not fully trust, set
+> `max_storage` (and `max_file_size`) below the disk's free space.
 
 > `convertx.url` requires `convertx.email` and `convertx.password`: with a URL
 > set and either of those empty, tmpdrop refuses to start. Emptying `url` is
@@ -273,6 +284,11 @@ there in the box, selected and ready to copy by hand.
 | `GET`    | `/d/{id}`               | Download (`?inline=1` to preview in-browser)        |
 | `POST`   | `/api/files/{id}/convert` | Start a conversion, body `{"target":"mp3"}` |
 | `GET`    | `/api/convert/{id}`     | Conversion status (`running`/`done`/`error`)|
+| `POST`   | `/api/upload/encrypted` | Start an encrypted upload session (JSON)    |
+| `PUT`    | `/api/upload/encrypted/{sid}/{n}?offset=` | Write ciphertext chunk `n` at `offset` |
+| `POST`   | `/api/upload/encrypted/{sid}/finish` | Store the encrypted file        |
+| `DELETE` | `/api/upload/encrypted/{sid}` | Abort an encrypted upload session     |
+| `GET`    | `/s/{id}`               | Decryption page (key in `#k=…`)             |
 
 
 Range requests are supported. A ranged or `HEAD` request never counts towards
@@ -301,6 +317,35 @@ curl -F "file=@report.pdf" -F "ttl=168h" -F "note=weekly report" \
   "convert_available": true
 }
 ```
+
+### End-to-end encryption
+
+Tick **Encrypt end-to-end** before uploading and the browser encrypts the file
+itself (Web Crypto, AES-256-GCM, 4 MiB chunks) and uploads only ciphertext, in
+4 MiB chunks, three at a time, so files of any allowed size work. The share link looks like
+`https://host/s/<id>#k=<key>`; browsers never send the `#fragment` to the
+server, so the key is never on the server, in its logs or on its disk. Lose the
+link and the file cannot be recovered.
+
+The `/s/<id>` page decrypts through a service worker that streams the plaintext
+into the browser's own download, without holding the file in memory; where
+service workers are unavailable (some private modes) it falls back to
+decrypting in memory and asks first for files over 1 GiB. Before downloading it
+checks the key against the first chunk with a ranged request, so a wrong key
+never spends a limited download. Truncated, reordered or altered data, a wrong
+key or a tampered header all fail authentication instead of producing output.
+
+Encrypted files keep their name, note, size, expiry, download limit and
+optional server password in the clear; their content is opaque, so they are
+never sniffed, stripped of metadata, previewed or converted. Uploads through
+`/api/upload` (curl) stay unencrypted.
+
+Threat model: this protects the content from the server, its operator, its
+disk and anyone browsing the shared board. It does not protect against someone
+who controls the server *code*: the JavaScript doing the encryption is served by
+the same instance. It needs a secure context (HTTPS, or `localhost`).
+
+The format (`TDE1`) is documented at the top of `internal/server/web/e2e.js`.
 
 ### Conversion
 
