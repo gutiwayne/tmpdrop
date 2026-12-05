@@ -69,6 +69,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if cfg.MaxFileSize == 0 || cfg.MaxStorage == 0 {
+		logger.Warn("size limits disabled: uploads are bounded only by the free disk space (1 GiB is always kept free); set max_file_size / max_storage if the network is not trusted",
+			"max_file_size", cfg.MaxFileSize, "max_storage", cfg.MaxStorage)
+	}
 	logger.Info("starting tmpdrop", "version", version, "addr", cfg.Addr, "storage", cfg.StorageDir, "convertx", cfg.ConvertX.Enabled())
 	// ConvertX logs its own "Elysia is running at http://localhost:3000"; that
 	// is its internal port, not reachable from the host. Point at ours instead.

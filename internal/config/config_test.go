@@ -38,10 +38,10 @@ func TestDefaults(t *testing.T) {
 	if cfg.StorageDir != "./data" {
 		t.Errorf("StorageDir = %q, want ./data", cfg.StorageDir)
 	}
-	if cfg.MaxFileSize != 100<<20 {
+	if cfg.MaxFileSize != 0 {
 		t.Errorf("MaxFileSize = %d", cfg.MaxFileSize)
 	}
-	if cfg.MaxStorage != 1<<30 {
+	if cfg.MaxStorage != 0 {
 		t.Errorf("MaxStorage = %d", cfg.MaxStorage)
 	}
 	if cfg.DefaultTTL != 24*time.Hour {

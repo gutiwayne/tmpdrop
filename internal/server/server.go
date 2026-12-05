@@ -39,6 +39,8 @@ type Server struct {
 	pwLimit        *pwAttempts
 	trustedProxies []*net.IPNet
 
+	e2e *e2eSessions
+
 	convMu   sync.Mutex
 	convJobs map[string]*convJob
 }
@@ -62,6 +64,7 @@ func New(st *store.Store, cfg config.Config, log *slog.Logger) *Server {
 		pwLimit:  newPWAttempts(10, time.Minute),
 	}
 	s.index = buildIndex(cfg.SourceURL, log)
+	s.e2e = newE2ESessions()
 	for _, cidr := range cfg.TrustedProxies {
 		if _, n, err := net.ParseCIDR(cidr); err == nil {
 			s.trustedProxies = append(s.trustedProxies, n)
@@ -94,6 +97,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/files/{id}", s.handleDeleteFile)
 	mux.HandleFunc("POST /api/files/{id}/convert", s.handleConvertStart)
 	mux.HandleFunc("GET /api/convert/{id}", s.handleConvertStatus)
+	mux.HandleFunc("POST /api/upload/encrypted", s.handleE2EStart)
+	mux.HandleFunc("PUT /api/upload/encrypted/{sid}/{n}", s.handleE2EChunk)
+	mux.HandleFunc("POST /api/upload/encrypted/{sid}/finish", s.handleE2EFinish)
+	mux.HandleFunc("DELETE /api/upload/encrypted/{sid}", s.handleE2EAbort)
+	mux.HandleFunc("GET /s/{id}", s.handleE2EPage)
+	mux.HandleFunc("GET /sw.js", s.handleServiceWorker)
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(web.FS))))
 	return s.withMiddleware(mux)
 }
@@ -133,6 +142,7 @@ func setSecurityHeaders(w http.ResponseWriter) {
 			"font-src 'self'; "+
 			"img-src 'self' data:; "+
 			"connect-src 'self'; "+
+			"worker-src 'self'; "+
 			"frame-ancestors 'none'; "+
 			"base-uri 'self'; "+
 			"form-action 'self'")

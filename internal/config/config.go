@@ -11,14 +11,16 @@ import (
 )
 
 const (
-	defaultAddr            = ":8080"
-	defaultStorageDir      = "./data"
-	defaultMaxFileSize     = 100 << 20
-	defaultMaxStorage      = 1 << 30
+	defaultAddr       = ":8080"
+	defaultStorageDir = "./data"
+	// Size limits default to 0 = unlimited; the disk itself (minus a reserve,
+	// see server.diskReserve) is then the only bound.
+	defaultMaxFileSize     = 0
+	defaultMaxStorage      = 0
 	defaultTTL             = 24 * time.Hour
 	defaultSweepInterval   = time.Minute
 	defaultShutdownTimeout = 10 * time.Second
-	defaultQuotaDefault    = 250 << 20
+	defaultQuotaDefault    = 0
 	defaultMaxFilesClient  = 50
 	defaultLogLevel        = "info"
 	DefaultSourceURL       = "https://github.com/gutiwayne/tmpdrop"
@@ -248,10 +250,10 @@ func (c Config) validate() error {
 	if c.StorageDir == "" {
 		bad = append(bad, "storage_dir")
 	}
-	if c.MaxFileSize <= 0 {
+	if c.MaxFileSize < 0 {
 		bad = append(bad, "max_file_size")
 	}
-	if c.MaxStorage <= 0 {
+	if c.MaxStorage < 0 {
 		bad = append(bad, "max_storage")
 	}
 	if c.DefaultTTL < 0 {

@@ -49,6 +49,8 @@ type fileDTO struct {
 	Formats          []formatInfo      `json:"formats"`
 	Targets          []convertx.Target `json:"targets"`
 	ConvertAvailable bool              `json:"convert_available"`
+	Encrypted        bool              `json:"encrypted"`
+	ShareURL         string            `json:"share_url,omitempty"`
 }
 
 func extOf(name string) string {
@@ -84,7 +86,7 @@ func (s *Server) toDTO(f *store.File) fileDTO {
 	}
 
 	var targets []convertx.Target
-	if f.DerivedFrom == "" {
+	if f.DerivedFrom == "" && !f.Encrypted {
 		for _, t := range convertx.PossibleTargets(f.Name) {
 			if c := convertx.CanonicalExt(t.Ext); c == convertx.CanonicalExt(ext) || produced[c] {
 				continue
@@ -93,6 +95,13 @@ func (s *Server) toDTO(f *store.File) fileDTO {
 		}
 	}
 
+	viewURL := "/d/" + f.ID + "?inline=1"
+	shareURL := ""
+	if f.Encrypted {
+		// Ciphertext is never worth previewing; the key goes after /s/{id}#.
+		viewURL = "/d/" + f.ID
+		shareURL = "/s/" + f.ID
+	}
 	return fileDTO{
 		ID:               f.ID,
 		Name:             f.Name,
@@ -104,13 +113,15 @@ func (s *Server) toDTO(f *store.File) fileDTO {
 		Expired:          f.Expired(time.Now()),
 		Downloads:        totalDownloads,
 		MaxDownloads:     f.MaxDownloads,
-		URL:              "/d/" + f.ID + "?inline=1",
+		URL:              viewURL,
 		DownloadURL:      "/d/" + f.ID,
 		Ext:              ext,
 		Protected:        f.PasswordHash != "",
 		Formats:          available,
 		Targets:          targets,
-		ConvertAvailable: s.conv != nil,
+		ConvertAvailable: s.conv != nil && !f.Encrypted,
+		Encrypted:        f.Encrypted,
+		ShareURL:         shareURL,
 	}
 }
 
@@ -125,7 +136,9 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxFileSize+1<<20)
+	if s.cfg.MaxFileSize > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxFileSize+1<<20)
+	}
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid multipart form")
@@ -242,7 +255,8 @@ func (s *Server) spool(part io.Reader) (path, mimeType string, err error) {
 		_ = os.Remove(path)
 		return "", "", err
 	}
-	if _, err := io.Copy(tmp, part); err != nil {
+	limit, limited := s.spoolLimit()
+	if _, err := io.Copy(&guardedWriter{w: tmp, s: s, written: int64(n), limit: limit, limited: limited}, part); err != nil {
 		tmp.Close()
 		_ = os.Remove(path)
 		return "", "", err
@@ -317,6 +331,17 @@ func writeUploadError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusRequestEntityTooLarge, "upload too large")
 		return
 	}
+	switch {
+	case errors.Is(err, errDiskFull):
+		writeError(w, http.StatusInsufficientStorage, "not enough disk space")
+		return
+	case errors.Is(err, errStorageExceeded):
+		writeError(w, http.StatusInsufficientStorage, "storage is full")
+		return
+	case errors.Is(err, errFileTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "file exceeds the size limit")
+		return
+	}
 	writeError(w, http.StatusBadRequest, "invalid multipart form")
 }
 
@@ -384,7 +409,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		mimeType = "application/octet-stream"
 	}
 	disposition := "attachment"
-	if r.URL.Query().Has("inline") && inlineSafe(mimeType) {
+	if r.URL.Query().Has("inline") && !f.Encrypted && inlineSafe(mimeType) {
 		disposition = "inline"
 	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": f.Name}))
@@ -433,10 +458,11 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		dtos = append(dtos, s.toDTO(f))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"files":       dtos,
-		"used":        used,
-		"count":       count,
-		"max_storage": s.cfg.MaxStorage,
+		"files":         dtos,
+		"used":          used,
+		"count":         count,
+		"max_storage":   s.cfg.MaxStorage,
+		"max_file_size": s.cfg.MaxFileSize,
 	})
 }
 
@@ -458,7 +484,7 @@ func (s *Server) handleFileTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targets := convertx.TargetsFor(f.Name)
-	if targets == nil {
+	if targets == nil || f.Encrypted {
 		targets = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"targets": targets})
@@ -487,8 +513,11 @@ func (s *Server) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if _, err := s.store.Get(id); err != nil {
+	if src, err := s.store.Get(id); err != nil {
 		writeStoreError(w, err)
+		return
+	} else if src.Encrypted {
+		writeError(w, http.StatusConflict, "encrypted files cannot be converted")
 		return
 	}
 

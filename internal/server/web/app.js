@@ -9,7 +9,8 @@
     return n;
   };
 
-  const state = { pollTimers: {}, converting: new Set() };
+  const state = { pollTimers: {}, converting: new Set(), maxFileSize: 0, maxStorage: 0, used: 0 };
+  const HUGE_FILE = 100 * 1024 ** 3;
 
   const fmtBytes = (n) => {
     if (!Number.isFinite(n)) return "-";
@@ -33,7 +34,10 @@
     return i > 0 ? name.slice(0, i) : name;
   };
 
-  const shareURL = (f) => new URL(f.download_url || f.url, location.href).href;
+  const shareURL = (f) => new URL(f.share_url || f.download_url || f.url, location.href).href +
+    (f.e2e_key ? `#k=${f.e2e_key}` : "");
+
+  const E2E_HINT = "Encrypted file: open its full share link (with the key) to download it";
 
   // navigator.clipboard only exists in a secure context, so it is missing on
   // plain http://<ip>:8080 — which is exactly how most people will run this.
@@ -115,8 +119,11 @@
   }
 
   function renderUsage(data) {
+    state.maxFileSize = data.max_file_size || 0;
+    state.maxStorage = data.max_storage || 0;
+    state.used = data.used || 0;
     const text = `${data.count} file${data.count === 1 ? "" : "s"} · ` +
-      `<strong>${fmtBytes(data.used)}</strong> of ${fmtBytes(data.max_storage)}`;
+      `<strong>${fmtBytes(data.used)}</strong> of ${data.max_storage ? fmtBytes(data.max_storage) : "∞"}`;
     $("#usage").innerHTML = text;
   }
 
@@ -145,8 +152,14 @@
       nameLink.href = f.url;
       nameLink.title = "Open";
       nameLink.addEventListener("click", (e) => {
+        if (f.encrypted) { e.preventDefault(); toast(E2E_HINT); return; }
         if (f.protected) { e.preventDefault(); openFile(f); }
       });
+      if (f.encrypted) {
+        const lock = el("span", "lock", "🔒");
+        lock.title = "End-to-end encrypted";
+        nameCell.appendChild(lock);
+      }
       nameCell.appendChild(nameLink);
       tr.appendChild(nameCell);
 
@@ -174,7 +187,12 @@
     const cell = el("td");
     const actions = el("div", "actions");
 
-    if (f.formats && f.formats.length) {
+    if (f.encrypted) {
+      const dl = el("button", null, "Download");
+      dl.title = E2E_HINT;
+      dl.addEventListener("click", () => toast(E2E_HINT));
+      actions.appendChild(dl);
+    } else if (f.formats && f.formats.length) {
       if (f.formats.length > 1) {
         actions.appendChild(buildDropdown("Download", f.formats.map((fmt) => ({
           label: `.${fmt.ext}`,
@@ -212,10 +230,12 @@
       }
     }
 
-    const copy = el("button", null, "Copy");
-    copy.title = "Copy the share link";
-    copy.addEventListener("click", () => copyLink(f));
-    actions.appendChild(copy);
+    if (!f.encrypted) {
+      const copy = el("button", null, "Copy");
+      copy.title = "Copy the share link";
+      copy.addEventListener("click", () => copyLink(f));
+      actions.appendChild(copy);
+    }
 
     const del = el("button", "danger", "Delete");
     del.addEventListener("click", async () => {
@@ -405,6 +425,17 @@
     };
     input.addEventListener("change", () => showSelected(input.files[0]));
 
+    const e2eBox = $("#e2e");
+    const stripBox = $("#strip-metadata");
+    if (!window.TDE || !TDE.available()) {
+      e2eBox.disabled = true;
+      e2eBox.closest("label").title = "Needs HTTPS and a browser with Web Crypto";
+    }
+    e2eBox.addEventListener("change", () => {
+      stripBox.disabled = e2eBox.checked;
+      $("#e2e-hint").classList.toggle("hidden", !e2eBox.checked);
+    });
+
     $("#share-copy").addEventListener("click", async () => {
       const field = $("#share-link");
       if (await copyText(field.value)) {
@@ -430,6 +461,8 @@
       e.preventDefault();
       const file = input.files[0];
       if (!file) return;
+      if (!checkSize(file)) return;
+      if ($("#e2e").checked) { uploadEncrypted(file); return; }
 
       const fd = new FormData();
       fd.append("ttl", $("#ttl").value);
@@ -467,6 +500,7 @@
           input.value = "";
           $("#password").value = "";
           showSelected(null);
+          $("#share").classList.remove("e2e");
           if (body.download_url || body.url) showShare(body);
           loadFiles();
         } else {
@@ -480,6 +514,57 @@
       xhr.addEventListener("abort", done);
       xhr.send(fd);
     });
+  }
+
+  // Refuse early what the server would refuse after the whole transfer, and
+  // ask before very large uploads, which only the free disk space bounds.
+  function checkSize(file) {
+    if (state.maxFileSize && file.size > state.maxFileSize) {
+      toast(`Too large: the limit is ${fmtBytes(state.maxFileSize)}`, true);
+      return false;
+    }
+    if (state.maxStorage && state.used + file.size > state.maxStorage) {
+      toast(`Not enough space: ${fmtBytes(Math.max(0, state.maxStorage - state.used))} free`, true);
+      return false;
+    }
+    if (file.size > HUGE_FILE) {
+      return confirm(`This file is ${fmtBytes(file.size)}. Make sure the server has at least that much free disk space before uploading. Continue?`);
+    }
+    return true;
+  }
+
+  async function uploadEncrypted(file) {
+    const btn = $("#upload-btn");
+    const progress = $("#progress");
+    const bar = $("#progress-bar");
+    btn.disabled = true;
+    btn.textContent = "Encrypting…";
+    bar.style.width = "0%";
+    progress.classList.remove("hidden");
+    try {
+      const { file: created, key } = await TDE.upload(file, {
+        ttl: $("#ttl").value,
+        password: $("#password").value,
+        max_downloads: $("#max-downloads").value,
+      }, (sent, total) => { bar.style.width = `${Math.round((sent / total) * 100)}%`; });
+      toast(`Uploaded: ${created.name || file.name}`);
+      $("#file").value = "";
+      $("#password").value = "";
+      $("#selected-file").textContent = "";
+      $("#selected-file").classList.add("hidden");
+      $("#drop-hint").classList.remove("hidden");
+      $("#dropzone").classList.remove("has-file");
+      created.e2e_key = key;
+      showShare(created);
+      $("#share").classList.add("e2e");
+      loadFiles();
+    } catch (err) {
+      toast(`Upload failed: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Upload";
+      progress.classList.add("hidden");
+    }
   }
 
   setupUpload();
