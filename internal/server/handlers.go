@@ -38,7 +38,7 @@ type fileDTO struct {
 	Mime             string            `json:"mime,omitempty"`
 	Note             string            `json:"note,omitempty"`
 	UploadedAt       time.Time         `json:"uploaded_at"`
-	ExpiresAt        time.Time         `json:"expires_at,omitempty"`
+	ExpiresAt        time.Time         `json:"expires_at,omitzero"`
 	Expired          bool              `json:"expired"`
 	Downloads        int               `json:"downloads"`
 	MaxDownloads     int               `json:"max_downloads"`

@@ -440,6 +440,30 @@ func TestGetFileMetadata(t *testing.T) {
 	}
 }
 
+func TestNeverExpiringFileOmitsExpiry(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), testConfig())
+	created := uploadOK(t, srv.URL, "keep.txt", "x", map[string]string{"ttl": "never"})
+	if _, ok := created["expires_at"]; ok {
+		t.Errorf("upload response has expires_at = %v, want it omitted", created["expires_at"])
+	}
+
+	res, err := http.Get(srv.URL + "/api/files/" + created["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["expires_at"]; ok {
+		t.Errorf("metadata has expires_at = %v, want it omitted", body["expires_at"])
+	}
+	if body["expired"] != false {
+		t.Errorf("expired = %v, want false", body["expired"])
+	}
+}
+
 func TestPasswordProtectedDownload(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), testConfig())
 	created := uploadOK(t, srv.URL, "locked.txt", "classified", map[string]string{"password": "swordfish"})
