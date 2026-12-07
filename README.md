@@ -15,6 +15,11 @@ Written in Go with **only the standard library**. A single static binary, an
 embedded web UI, a JSON manifest for metadata and local disk for storage.
 
 <p>
+  <img src="docs/screenshot-desktop-upload.png" width="440" alt="Desktop: uploading and sharing files">
+  <img src="docs/screenshot-mobile-upload.png" width="150" alt="Phone: upload form">
+</p>
+
+<p>
   <img src="docs/screenshot-desktop-convert-video.png" width="440" alt="Desktop: converting a video">
   <img src="docs/screenshot-mobile-convert-gpx.png" width="150" alt="Phone: converting a GPX track">
   <img src="docs/screenshot-mobile-convert-photo.png" width="150" alt="Phone: converting a photo">
