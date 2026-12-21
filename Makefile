@@ -1,6 +1,6 @@
 GO     ?= go
 BIN     := bin/tmpdrop
-VERSION ?= 2.6.2
+VERSION ?= 2.7.0
 
 GOFLAGS := -trimpath -ldflags="-s -w -X main.version=$(VERSION)"
 
