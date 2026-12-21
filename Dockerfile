@@ -11,11 +11,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
 
 # --- runtime stage ---------------------------------------------------------
 FROM ubuntu:26.04
+# The base image ships Canonical's pebble service manager: unused here (tmpdrop is
+# the entrypoint) and built with its own Go toolchain, which lags behind.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates tzdata gpsbabel libimage-exiftool-perl curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r -g 10001 tmpdrop \
-    && useradd -r -u 10001 -g tmpdrop -d /nonexistent -s /sbin/nologin -c "" tmpdrop
+    && useradd -r -u 10001 -g tmpdrop -d /nonexistent -s /sbin/nologin -c "" tmpdrop \
+    && rm -f /usr/bin/pebble
 WORKDIR /app
 RUN mkdir -p /app/data && chown tmpdrop:tmpdrop /app/data
 COPY --from=build /out/tmpdrop /usr/local/bin/tmpdrop
