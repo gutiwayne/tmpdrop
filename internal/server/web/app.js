@@ -9,7 +9,7 @@
     return n;
   };
 
-  const state = { pollTimers: {}, converting: new Set(), maxFileSize: 0, maxStorage: 0, used: 0 };
+  const state = { pollTimers: {}, shareLinks: [], clearSelection: () => {}, converting: new Set(), maxFileSize: 0, maxStorage: 0, used: 0, diskAvailable: -1 };
   const HUGE_FILE = 100 * 1024 ** 3;
 
   const fmtBytes = (n) => {
@@ -68,13 +68,43 @@
     }
   };
 
-  const showShare = (f) => {
+  // One link goes in the field; several are listed below it, each with its
+  // own Copy button, and the main button copies them all.
+  const showShareList = (files) => {
     const box = $("#share");
     const field = $("#share-link");
-    if (!box || !field) return;
-    field.value = shareURL(f);
+    const list = $("#share-list");
+    if (!box || !field || !list) return;
+    state.shareLinks = files.map(shareURL);
+    const many = files.length > 1;
+    field.value = state.shareLinks[0];
+    field.classList.toggle("hidden", many);
+    $("#share-copy").textContent = many ? "Copy all" : "Copy";
+    list.replaceChildren();
+    list.classList.toggle("hidden", !many);
+    if (many) {
+      files.forEach((f, i) => {
+        const li = el("li");
+        li.appendChild(el("span", "fname", f.name));
+        const link = el("input");
+        link.type = "text";
+        link.readOnly = true;
+        link.value = state.shareLinks[i];
+        link.setAttribute("aria-label", "Share link");
+        const copy = el("button", "btn", "Copy");
+        copy.type = "button";
+        copy.addEventListener("click", async () => {
+          if (await copyText(link.value)) toast("Link copied");
+          else { link.select(); toast("Could not copy — the link is selected", true); }
+        });
+        li.append(link, copy);
+        list.appendChild(li);
+      });
+    }
+    box.classList.toggle("e2e", files.some((f) => f.e2e_key));
     box.classList.remove("hidden");
   };
+  const showShare = (f) => showShareList([f]);
 
   const copyLink = async (f) => {
     const url = shareURL(f);
@@ -122,6 +152,7 @@
     state.maxFileSize = data.max_file_size || 0;
     state.maxStorage = data.max_storage || 0;
     state.used = data.used || 0;
+    state.diskAvailable = Number.isFinite(data.disk_available) ? data.disk_available : -1;
     const text = `${data.count} file${data.count === 1 ? "" : "s"} · ` +
       `<strong>${fmtBytes(data.used)}</strong> of ${data.max_storage ? fmtBytes(data.max_storage) : "∞"}`;
     $("#usage").innerHTML = text;
@@ -404,26 +435,50 @@
     tick();
   }
 
+  // A selection is a list of { path, file, root }: root is the top folder an
+  // item came from (null for a loose file), path its name inside that folder.
   function setupUpload() {
     const dz = $("#dropzone");
     const input = $("#file");
+    const folderInput = $("#folder");
     const hint = $("#drop-hint");
     const selected = $("#selected-file");
+    const count = $("#selected-count");
+    let selection = [];
 
-    const showSelected = (file) => {
-      if (file) {
-        selected.textContent = `✓ ${file.name}`;
-        selected.classList.remove("hidden");
-        hint.classList.add("hidden");
-        dz.classList.add("has-file");
-      } else {
-        selected.textContent = "";
-        selected.classList.add("hidden");
-        hint.classList.remove("hidden");
-        dz.classList.remove("has-file");
-      }
+    const setSelection = (items) => {
+      selection = items;
+      const has = items.length > 0;
+      selected.classList.toggle("hidden", !has);
+      count.classList.toggle("hidden", items.length < 2);
+      hint.classList.toggle("hidden", has);
+      dz.classList.toggle("has-file", has);
+      if (!has) { selected.textContent = ""; count.textContent = ""; return; }
+      const roots = [...new Set(items.filter((i) => i.root).map((i) => i.root))];
+      const loose = items.filter((i) => !i.root).map((i) => i.file.name);
+      const names = [...roots.map((r) => `${r}/`), ...loose];
+      selected.textContent = `✓ ${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}`;
+      const size = items.reduce((s, i) => s + i.file.size, 0);
+      count.textContent = `${items.length} files · ${fmtBytes(size)}`;
     };
-    input.addEventListener("change", () => showSelected(input.files[0]));
+    state.clearSelection = () => {
+      input.value = "";
+      folderInput.value = "";
+      setSelection([]);
+    };
+
+    input.addEventListener("change", () => {
+      setSelection([...input.files].map((f) => ({ path: f.name, file: f, root: null })));
+    });
+    $("#folder-btn").addEventListener("click", () => folderInput.click());
+    folderInput.addEventListener("change", () => {
+      const files = [...folderInput.files];
+      if (!files.length) { toast("The folder is empty", true); return; }
+      setSelection(files.map((f) => {
+        const path = f.webkitRelativePath || f.name;
+        return { path, file: f, root: path.includes("/") ? path.split("/")[0] : null };
+      }));
+    });
 
     const e2eBox = $("#e2e");
     const stripBox = $("#strip-metadata");
@@ -438,8 +493,9 @@
 
     $("#share-copy").addEventListener("click", async () => {
       const field = $("#share-link");
-      if (await copyText(field.value)) {
-        toast("Link copied");
+      const text = state.shareLinks.join("\n");
+      if (await copyText(text)) {
+        toast(state.shareLinks.length > 1 ? "Links copied" : "Link copied");
       } else {
         field.select();
         toast("Could not copy — the link is selected", true);
@@ -448,116 +504,149 @@
 
     dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
     dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
-    dz.addEventListener("drop", (e) => {
+    dz.addEventListener("drop", async (e) => {
       e.preventDefault();
       dz.classList.remove("drag");
-      if (e.dataTransfer.files.length) {
-        input.files = e.dataTransfer.files;
-        showSelected(e.dataTransfer.files[0]);
+      try {
+        const items = await collectDrop(e.dataTransfer);
+        if (items.length) setSelection(items);
+        else toast("Nothing to upload: the folder is empty", true);
+      } catch (err) {
+        toast(`Could not read the dropped items: ${err.message}`, true);
       }
     });
 
     $("#upload-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      const file = input.files[0];
-      if (!file) return;
-      if (!checkSize(file)) return;
-      if ($("#e2e").checked) { uploadEncrypted(file); return; }
-
-      const fd = new FormData();
-      fd.append("ttl", $("#ttl").value);
-      fd.append("password", $("#password").value);
-      fd.append("max_downloads", $("#max-downloads").value);
-      fd.append("strip_metadata", $("#strip-metadata").checked ? "true" : "false");
-      fd.append("file", file);
-
-      const btn = $("#upload-btn");
-      const progress = $("#progress");
-      const bar = $("#progress-bar");
-      btn.disabled = true;
-      btn.textContent = "Uploading…";
-      bar.style.width = "0%";
-      progress.classList.remove("hidden");
-
-      const done = () => {
-        btn.disabled = false;
-        btn.textContent = "Upload";
-        progress.classList.add("hidden");
-      };
-
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/upload");
-      xhr.upload.addEventListener("progress", (ev) => {
-        if (!ev.lengthComputable) return;
-        bar.style.width = `${Math.round((ev.loaded / ev.total) * 100)}%`;
-      });
-      xhr.addEventListener("load", () => {
-        done();
-        let body = {};
-        try { body = JSON.parse(xhr.responseText); } catch (_) {}
-        if (xhr.status >= 200 && xhr.status < 300) {
-          toast(`Uploaded: ${body.name || file.name}`);
-          input.value = "";
-          $("#password").value = "";
-          showSelected(null);
-          $("#share").classList.remove("e2e");
-          if (body.download_url || body.url) showShare(body);
-          loadFiles();
-        } else {
-          toast(`Upload failed: ${body.error || `HTTP ${xhr.status}`}`, true);
-        }
-      });
-      xhr.addEventListener("error", () => {
-        done();
-        toast("Upload failed: network error", true);
-      });
-      xhr.addEventListener("abort", done);
-      xhr.send(fd);
+      if (!selection.length) { toast("Choose a file first", true); return; }
+      uploadAll(selection);
     });
   }
 
-  // Refuse early what the server would refuse after the whole transfer, and
-  // ask before very large uploads, which only the free disk space bounds.
-  function checkSize(file) {
-    if (state.maxFileSize && file.size > state.maxFileSize) {
-      toast(`Too large: the limit is ${fmtBytes(state.maxFileSize)}`, true);
-      return false;
+  // Folders dropped onto the page are only reachable through the entries API;
+  // the entries must be taken synchronously, before the first await.
+  function collectDrop(dt) {
+    const entries = [...(dt.items || [])]
+      .filter((i) => i.kind === "file")
+      .map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null));
+    if (!entries.length || entries.some((en) => !en)) {
+      return Promise.resolve([...dt.files].map((f) => ({ path: f.name, file: f, root: null })));
     }
-    if (state.maxStorage && state.used + file.size > state.maxStorage) {
-      toast(`Not enough space: ${fmtBytes(Math.max(0, state.maxStorage - state.used))} free`, true);
-      return false;
-    }
-    if (file.size > HUGE_FILE) {
-      return confirm(`This file is ${fmtBytes(file.size)}. Make sure the server has at least that much free disk space before uploading. Continue?`);
-    }
-    return true;
+    return (async () => {
+      const out = [];
+      for (const en of entries) await walkEntry(en, "", en.isDirectory ? en.name : null, out);
+      return out;
+    })();
   }
 
-  async function uploadEncrypted(file) {
+  async function walkEntry(entry, prefix, root, out) {
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej));
+      out.push({ path: prefix + entry.name, file, root });
+      return;
+    }
+    if (!entry.isDirectory) return;
+    const reader = entry.createReader();
+    // readEntries returns the children in batches until it returns none.
+    for (;;) {
+      const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      if (!batch.length) break;
+      for (const child of batch) await walkEntry(child, `${prefix}${entry.name}/`, root, out);
+    }
+  }
+
+  // Every folder becomes one zip; loose files go up one by one, unless
+  // "bundle" packs the whole selection into a single zip.
+  function groupSelection(items, bundle) {
+    if (bundle) {
+      const roots = new Set(items.map((i) => i.root));
+      const only = roots.size === 1 ? [...roots][0] : null;
+      const d = new Date();
+      const p2 = (n) => String(n).padStart(2, "0");
+      const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+      return [{ name: only ? `${only}.zip` : `tmpdrop-${stamp}.zip`, entries: items }];
+    }
+    const groups = [];
+    const folders = new Map();
+    for (const it of items) {
+      if (!it.root) { groups.push({ file: it.file }); continue; }
+      if (!folders.has(it.root)) {
+        const g = { name: `${it.root}.zip`, entries: [] };
+        folders.set(it.root, g);
+        groups.push(g);
+      }
+      folders.get(it.root).entries.push(it);
+    }
+    return groups;
+  }
+
+  async function uploadAll(items) {
     const btn = $("#upload-btn");
     const progress = $("#progress");
     const bar = $("#progress-bar");
+    const encrypt = $("#e2e").checked;
+    const groups = groupSelection(items, $("#bundle-zip").checked);
+    const setBar = (done, total) => { bar.style.width = `${total ? Math.round((done / total) * 100) : 100}%`; };
+
     btn.disabled = true;
-    btn.textContent = "Encrypting…";
     bar.style.width = "0%";
     progress.classList.remove("hidden");
     try {
-      const { file: created, key } = await TDE.upload(file, {
-        ttl: $("#ttl").value,
-        password: $("#password").value,
-        max_downloads: $("#max-downloads").value,
-      }, (sent, total) => { bar.style.width = `${Math.round((sent / total) * 100)}%`; });
-      toast(`Uploaded: ${created.name || file.name}`);
-      $("#file").value = "";
-      $("#password").value = "";
-      $("#selected-file").textContent = "";
-      $("#selected-file").classList.add("hidden");
-      $("#drop-hint").classList.remove("hidden");
-      $("#dropzone").classList.remove("has-file");
-      created.e2e_key = key;
-      showShare(created);
-      $("#share").classList.add("e2e");
-      loadFiles();
+      const files = [];
+      for (const g of groups) {
+        if (g.file) { files.push(g.file); continue; }
+        btn.textContent = "Zipping…";
+        files.push(await TDZ.build(g.entries, g.name, setBar));
+      }
+      if (!checkSizes(files)) return;
+
+      const total = files.reduce((s, f) => s + f.size, 0) || 1;
+      const sent = new Array(files.length).fill(0);
+      const results = new Array(files.length);
+      let finished = 0;
+      const label = () => {
+        btn.textContent = files.length > 1
+          ? `${encrypt ? "Encrypting…" : "Uploading…"} ${finished}/${files.length}`
+          : (encrypt ? "Encrypting…" : "Uploading…");
+      };
+      label();
+      bar.style.width = "0%";
+
+      // Plain uploads two at a time; encrypted ones one at a time, since each
+      // already keeps several chunks in flight.
+      let next = 0;
+      const worker = async () => {
+        while (next < files.length) {
+          const i = next++;
+          const onProgress = (n) => { sent[i] = n; setBar(sent.reduce((a, b) => a + b, 0), total); };
+          try {
+            results[i] = { ok: true, f: await (encrypt ? uploadEncrypted(files[i], onProgress) : uploadPlain(files[i], onProgress)) };
+          } catch (err) {
+            results[i] = { ok: false, name: files[i].name, error: err.message };
+          }
+          sent[i] = files[i].size;
+          finished++;
+          label();
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(encrypt ? 1 : 2, files.length) }, worker));
+
+      const ok = results.filter((r) => r.ok).map((r) => r.f);
+      const bad = results.filter((r) => !r.ok);
+      if (files.length === 1) {
+        if (ok.length) toast(`Uploaded: ${ok[0].name || files[0].name}`);
+        else toast(`Upload failed: ${bad[0].error}`, true);
+      } else if (bad.length) {
+        toast(`${ok.length} uploaded, ${bad.length} failed (${bad[0].name}: ${bad[0].error})`, true);
+      } else {
+        toast(`${ok.length} uploaded`);
+      }
+      if (ok.length) {
+        state.clearSelection();
+        $("#password").value = "";
+        showShareList(ok);
+        loadFiles();
+      }
     } catch (err) {
       toast(`Upload failed: ${err.message}`, true);
     } finally {
@@ -565,6 +654,65 @@
       btn.textContent = "Upload";
       progress.classList.add("hidden");
     }
+  }
+
+  // Resolves to the server's file DTO; onProgress(sentBytes).
+  function uploadPlain(file, onProgress) {
+    const fd = new FormData();
+    fd.append("ttl", $("#ttl").value);
+    fd.append("password", $("#password").value);
+    fd.append("max_downloads", $("#max-downloads").value);
+    fd.append("strip_metadata", $("#strip-metadata").checked ? "true" : "false");
+    fd.append("file", file);
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/upload");
+      xhr.upload.addEventListener("progress", (ev) => {
+        if (ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * file.size));
+      });
+      xhr.addEventListener("load", () => {
+        let body = {};
+        try { body = JSON.parse(xhr.responseText); } catch (_) {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body);
+        else reject(new Error(body.error || `HTTP ${xhr.status}`));
+      });
+      xhr.addEventListener("error", () => reject(new Error("network error")));
+      xhr.addEventListener("abort", () => reject(new Error("upload aborted")));
+      xhr.send(fd);
+    });
+  }
+
+  async function uploadEncrypted(file, onProgress) {
+    const { file: created, key } = await TDE.upload(file, {
+      ttl: $("#ttl").value,
+      password: $("#password").value,
+      max_downloads: $("#max-downloads").value,
+    }, (done, total) => onProgress(Math.round((done / total) * file.size)));
+    created.e2e_key = key;
+    return created;
+  }
+
+  // Refuse early what the server would refuse after the whole transfer, and
+  // ask before very large uploads, which only the free disk space bounds.
+  function checkSizes(files) {
+    const total = files.reduce((s, f) => s + f.size, 0);
+    if (state.maxFileSize && files.some((f) => f.size > state.maxFileSize)) {
+      toast(`Too large: the limit is ${fmtBytes(state.maxFileSize)}`, true);
+      return false;
+    }
+    if (state.maxStorage && state.used + total > state.maxStorage) {
+      toast(`Not enough space: ${fmtBytes(Math.max(0, state.maxStorage - state.used))} free`, true);
+      return false;
+    }
+    // The server keeps a free-space reserve on its disk; this is what is left.
+    if (state.diskAvailable >= 0 && total > state.diskAvailable) {
+      toast(`Not enough disk space on the server: ${fmtBytes(state.diskAvailable)} usable`, true);
+      return false;
+    }
+    if (total > HUGE_FILE) {
+      return confirm(`This file is ${fmtBytes(total)}. Make sure the server has at least that much free disk space before uploading. Continue?`);
+    }
+    return true;
   }
 
   setupUpload();
