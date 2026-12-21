@@ -139,6 +139,12 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.MaxFileSize > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxFileSize+1<<20)
 	}
+	// The body size (file plus a little form overhead) is known up front for
+	// browsers and curl: refuse at once instead of after part of the transfer.
+	if r.ContentLength > 0 && !s.diskHasRoom(r.ContentLength) {
+		writeError(w, http.StatusInsufficientStorage, "not enough disk space")
+		return
+	}
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid multipart form")
@@ -458,11 +464,12 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		dtos = append(dtos, s.toDTO(f))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"files":         dtos,
-		"used":          used,
-		"count":         count,
-		"max_storage":   s.cfg.MaxStorage,
-		"max_file_size": s.cfg.MaxFileSize,
+		"files":          dtos,
+		"used":           used,
+		"count":          count,
+		"max_storage":    s.cfg.MaxStorage,
+		"max_file_size":  s.cfg.MaxFileSize,
+		"disk_available": s.diskAvailable(),
 	})
 }
 

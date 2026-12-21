@@ -28,6 +28,7 @@ embedded web UI, a JSON manifest for metadata and local disk for storage.
 ## Features
 
 - 📤 Temporary file sharing — drag, drop, copy the link
+- 🗂️ Several files or whole folders at once: each folder becomes a `.zip`, built in the browser
 - 🔄 On-demand format conversion: audio, video, images, documents, e-books
 - 🗺️ Local GPS/sports conversion (GPX, KML, KMZ, FIT, TCX, GeoJSON…) via gpsbabel
 - 🧹 GPS/EXIF metadata stripped from uploaded images, on by default
@@ -183,9 +184,11 @@ syntax (`30s`, `1m`, `24h`).
 
 > **Size limits are off by default.** With `max_file_size`, `max_storage` and
 > `quota_default` at `0`, uploads are bounded only by the free disk space:
-> tmpdrop always keeps 1 GiB free on the storage filesystem and cuts an upload
-> as soon as it would go below that (or past `max_storage`, when set), instead
-> of only checking once the transfer has finished. It logs a warning at start-up
+> tmpdrop always keeps 5 GiB free on the storage filesystem: it refuses an
+> upload up front when its size would go below that, and cuts one as soon as it
+> would (or past `max_storage`, when set), instead of only checking once the
+> transfer has finished. The free space is read on Linux, macOS, Windows,
+> FreeBSD and OpenBSD; on other systems this guard is off. It logs a warning at start-up
 > while a limit is off, and the web page asks for confirmation before uploading
 > anything over 100 GB. Since there is no authentication, anyone who can reach
 > the service can fill that space: on a network you do not fully trust, set
@@ -266,9 +269,14 @@ So, when you deploy it:
 
 ### Web UI
 
-`GET /` serves the single-page interface. Upload a file, optionally set an
-expiration, a download cap and a password, then copy the share link from the box
-that appears. Every row offers copy, download, convert and delete; clicking the
+`GET /` serves the single-page interface. Upload one or more files or folders,
+optionally set an expiration, a download cap and a password, then copy the share
+link from the box that appears (a list, one link per entry, when there are
+several). Each folder is packed in the browser into `<folder>.zip` (stored
+without compression, ZIP64 when large, read straight from disk rather than
+loaded into memory); loose files become one entry each, or tick **Bundle
+everything into one .zip** to send the whole selection as a single archive.
+With end-to-end encryption each entry gets its own key and link. Every row offers copy, download, convert and delete; clicking the
 name previews the file in the browser.
 
 The copy button uses the clipboard API where the browser allows it — that means
@@ -283,7 +291,7 @@ there in the box, selected and ready to copy by hand.
 | `GET`    | `/healthz`              | Health check (`ok`)                         |
 | `POST`   | `/api/upload`           | Multipart upload (field `file`)             |
 | `POST`   | `/upload`               | Same, but answers with a redirect (web)     |
-| `GET`    | `/api/files`            | List files + storage usage                  |
+| `GET`    | `/api/files`            | List files + storage and disk usage         |
 | `GET`    | `/api/files/{id}`       | Metadata of one file                        |
 | `DELETE` | `/api/files/{id}`       | Delete a file                               |
 | `GET`    | `/d/{id}`               | Download (`?inline=1` to preview in-browser)        |

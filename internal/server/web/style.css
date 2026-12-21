@@ -156,6 +156,15 @@ main {
 .dropzone .selected { color: var(--accent-soft); font-weight: 600; word-break: break-all; }
 .dropzone.has-file { border-color: var(--accent-strong); }
 
+.dropzone .selected-count { position: absolute; bottom: 0.6rem; font-size: 0.8rem; }
+.folder-pick { margin: -0.75rem 0 1.25rem; text-align: center; }
+.folder-pick .btn { padding: 0.35rem 1rem; font-size: 0.85rem; }
+
+.share-list { flex-basis: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 0.45rem; }
+.share-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.share-list .fname { flex-basis: 100%; font-size: 0.82rem; font-weight: 600; word-break: break-all; }
+.share-list input { flex: 1; min-width: 200px; font-size: 0.85rem; color: var(--fg); }
+
 .row {
   display: flex;
   flex-wrap: wrap;

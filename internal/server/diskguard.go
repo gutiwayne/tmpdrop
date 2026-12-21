@@ -5,10 +5,12 @@ import (
 	"io"
 )
 
-// diskReserve is the free space always left on the storage filesystem. With
-// size limits set to 0 (unlimited) it is the only thing between an upload and
-// a full disk, which would also hurt everything else on the host.
-const diskReserve = 1 << 30
+// diskReserve is the free space always left on the storage filesystem: an
+// upload is refused (before it starts when its size is known, and while it is
+// written otherwise) if it would leave less than this. With size limits set
+// to 0 (unlimited) it is the only thing between an upload and a full disk,
+// which would also hurt everything else on the host.
+const diskReserve = 5 << 30
 
 // diskCheckEvery is how often (in bytes written) a spooling upload re-checks
 // the free disk space; statfs is cheap, but not free.
@@ -25,6 +27,16 @@ var (
 func (s *Server) diskHasRoom(n int64) bool {
 	free := diskFree(s.cfg.StorageDir)
 	return free < 0 || free-n >= diskReserve
+}
+
+// diskAvailable is what uploads may still use: the free space minus
+// diskReserve, never negative, or -1 when the free space is unknown.
+func (s *Server) diskAvailable() int64 {
+	free := diskFree(s.cfg.StorageDir)
+	if free < 0 {
+		return -1
+	}
+	return max(free-diskReserve, 0)
 }
 
 // spoolLimit is the most a single upload may write before being cut: the

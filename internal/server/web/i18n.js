@@ -57,6 +57,12 @@
     "network error": "fallo de red", "wrong key or damaged file": "clave incorrecta o archivo dañado", "file is truncated": "archivo incompleto",
     "invalid key": "clave no válida", "not enough disk space": "no hay espacio en disco",
     "chunk already stored with different bounds": "bloque ya guardado con otros límites", "not an encrypted tmpdrop file": "no es un archivo cifrado de tmpdrop",
+    // Several files and folders (2.7.0)
+    "Choose files": "Elige archivos", "or drag them here (folders too)": "o arrástralos aquí (también carpetas)",
+    "Choose a folder": "Elegir una carpeta", "Bundle everything into one .zip": "Juntar todo en un .zip",
+    "Copy all": "Copiar todos", "Links copied": "Enlaces copiados", "Zipping…": "Empaquetando…",
+    "The folder is empty": "La carpeta está vacía", "Nothing to upload: the folder is empty": "Nada que subir: la carpeta está vacía",
+    "Choose a file first": "Elige antes un archivo", "upload aborted": "subida cancelada",
     // End-to-end encryption
     "Encrypt end-to-end": "Cifrar de extremo a extremo", "Encrypting…": "Cifrando…",
     "Encrypted in this browser before upload. Only the share link carries the key: without it nobody (not even the server) can open the file. GPS/EXIF is not stripped and the file cannot be converted or previewed.":
@@ -91,6 +97,12 @@
     [/^Not enough space: (.+) free$/, (m, a) => "No hay espacio: quedan " + a + " libres"],
     [/^This file is (.+)\. Make sure the server has at least that much free disk space before uploading\. Continue\?$/,
       (m, a) => "Este archivo ocupa " + a + ". Comprueba que el servidor tiene al menos ese espacio libre en disco antes de subirlo. ¿Continuar?"],
+    [/^(\d+) files · (\S+ [KMGT]?B)$/, (m, a, b) => a + " archivos · " + b],
+    [/^(\d+) uploaded$/, (m, a) => a + " subidos"],
+    [/^(\d+) uploaded, (\d+) failed \((.+): (.+)\)$/, (m, a, b, c, d) => a + " subidos, " + b + " fallidos (" + c + ": " + t(d) + ")"],
+    [/^(Uploading…|Encrypting…) (\d+)\/(\d+)$/, (m, a, b, c) => t(a) + " " + b + "/" + c],
+    [/^Could not read the dropped items: (.+)$/, (m, a) => "No se pudo leer lo arrastrado: " + t(a)],
+    [/^Not enough disk space on the server: (.+) usable$/, (m, a) => "No hay espacio en el disco del servidor: quedan " + a + " utilizables"],
     [/^Could not decrypt: (.+)$/, (m, a) => "No se pudo descifrar: " + t(a)],
     [/^File unavailable: (.+)$/, (m, a) => "Archivo no disponible: " + t(a)],
     [/^Error: (.+)$/, (m, a) => "Error: " + t(a)],
