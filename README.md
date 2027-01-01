@@ -14,6 +14,9 @@ the timer runs out.
 Written in Go with **only the standard library**. A single static binary, an
 embedded web UI, a JSON manifest for metadata and local disk for storage.
 
+[<img src="https://raw.githubusercontent.com/Kunzisoft/Github-badge/main/get-it-on-github.png" alt="Get it on GitHub" height="54">](https://github.com/gutiwayne/tmpdrop/releases/latest)
+[<img src="docs/get-it-on-ghcr.svg" alt="Get it on GHCR" height="54">](https://github.com/gutiwayne/tmpdrop/pkgs/container/tmpdrop)
+
 <p>
   <img src="docs/screenshot-desktop-upload.png" width="440" alt="Desktop: uploading and sharing files">
   <img src="docs/screenshot-mobile-upload.png" width="150" alt="Phone: upload form">
